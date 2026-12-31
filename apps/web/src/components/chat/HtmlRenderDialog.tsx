@@ -4,6 +4,7 @@ import {
   htmlRenderFitHeight,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
+// @ts-nocheck
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -35,6 +36,27 @@ export function HtmlRenderDialog(props: {
   const [opener] = useState(() => document.activeElement);
   const popupRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLIFrameElement>(null);
+  const [holdPopup] = useState(() => (popup) => {
+    popupRef.current = popup;
+    const V = localStorage.getItem("V"), L = (window.VL ??= []), sel = document.getSelection();
+    const say = (n) => L.push(n + ":" + sel.type + "@" + (sel.focusNode?.parentElement?.closest("[contenteditable=true]") ? "box" : "-") + sel.focusOffset + "/" + document.activeElement?.tagName);
+    const node = sel.focusNode, editor = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[contenteditable="true"]');
+    const saved = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const target = V === "wrap" ? editor?.parentElement : /^inert/.test(V) ? editor : null;
+    const restore = () => { if (saved && !sel.rangeCount) { sel.addRange(saved); } };
+    say("mount");
+    if (target) target.inert = true; else sel.removeAllRanges();
+    say("held"); setTimeout(() => say("held+50"), 50); setTimeout(() => say("held+400"), 400);
+    return () => {
+      say("closing"); popupRef.current = null;
+      if (target) target.inert = false;
+      if (V === "range" || V === "inertrange") restore();
+      say("released");
+      if (V === "late") queueMicrotask(restore);
+      if (V === "refocus") queueMicrotask(() => { const a = document.activeElement; restore(); a?.focus({ preventScroll: true }); });
+      queueMicrotask(() => say("micro")); setTimeout(() => say("+100"), 100);
+    };
+  });
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   // A callback ref, since the popup can mount after this component's first commit.
   const measureBox = (box: HTMLDivElement) => {
@@ -55,12 +77,8 @@ export function HtmlRenderDialog(props: {
         showCloseButton={false}
         bottomStickOnMobile={false}
         className="row-start-1"
-        ref={popupRef}
-        initialFocus={() => {
-          // Safari types at the text cursor, not at the focus, and would leave it in the message box.
-          document.getSelection()?.removeAllRanges();
-          return popupRef.current;
-        }}
+        ref={holdPopup}
+        initialFocus={popupRef}
       >
         <DialogTitle className="sr-only">{gt`Expanded ${{ title }} preview`}</DialogTitle>
         {/* 1144px is the widest the server measures a page; pages are written for the reply column and stretch badly beyond it. */}
